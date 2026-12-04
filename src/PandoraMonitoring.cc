@@ -66,6 +66,7 @@
 #include "TGeoTube.h"
 #include "TGeoXtru.h"
 
+#include "OpticalTimeController.h"
 #include "PandoraMonitoring.h"
 
 #include <algorithm>
@@ -78,6 +79,7 @@
 #include <set>
 #include <sys/stat.h>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using namespace pandora;
@@ -807,8 +809,8 @@ TEveElement *PandoraMonitoring::VisualizeOpHits(const CaloHitList *const pOpHitL
         float pe{0.f};
         for (const CaloHit *const pOpHit : opHits)
         {
-            const float detPE(pOpHit->GetInputEnergy());
-            pe += std::max(0.f, detPE);
+            const float inputEnergy(pOpHit->GetInputEnergy());
+            pe += std::max(0.f, inputEnergy);
         }
         totalPE += pe;
         maximumPE = std::max(maximumPE, pe);
@@ -820,43 +822,35 @@ TEveElement *PandoraMonitoring::VisualizeOpHits(const CaloHitList *const pOpHitL
 
     const float effectiveScale((scale > 0.f) ? scale : maximumPE);
 
-    // Draw.
+    OpticalTimeController::DetectorResponseVector detectorResponses;
+    detectorResponses.reserve(positionToHitsMap.size());
+
+    // Draw the integrated response and cache the timing information in digit order.
     for (const auto &[_, opHits] : positionToHitsMap)
     {
         if (opHits.empty())
             continue;
-        float pe{0.f};
+
+        OpticalTimeController::DetectorResponse detectorResponse;
+        detectorResponse.m_samples.reserve(opHits.size());
+        float pe(0.f);
         for (const CaloHit *const pOpHit : opHits)
         {
-            const float detPE(pOpHit->GetInputEnergy());
-            pe += std::max(0.f, detPE);
+            const float inputEnergy(pOpHit->GetInputEnergy());
+            const float detPE(std::max(0.f, inputEnergy));
+            pe += detPE;
+            detectorResponse.m_samples.push_back({pOpHit->GetTime(), detPE});
         }
-
-        float fraction = 0.f;
-
-        if (effectiveScale > 0.f)
-        {
-            if (OPHIT_COLOR_SCALE_LOGARITHMIC == colorScale)
-                fraction = std::log1p(pe) / std::log1p(effectiveScale);
-            else
-                fraction = pe / effectiveScale;
-        }
-
-        fraction = std::clamp(fraction, 0.f, 1.f);
 
         float corners[24];
         this->MakeCaloHitCell(opHits.front(), corners);
 
         hits->AddBox(corners);
-
-        const UChar_t r = 255;
-        const UChar_t g = static_cast<UChar_t>(237.f - fraction * 122.f);
-        const UChar_t b = static_cast<UChar_t>(209.f - fraction * 209.f);
-        const UChar_t a = static_cast<UChar_t>(100.f + fraction * 155.f);
-        hits->DigitColor(r, g, b, a);
+        hits->GetDigit(static_cast<int>(detectorResponses.size()))->fValue = OpticalTimeController::GetColor(pe, effectiveScale, colorScale);
+        detectorResponses.emplace_back(std::move(detectorResponse));
     }
 
-    // Optical hit description in the Eve tree.
+    // Optical hit description in the Eve tree (integrated response).
     std::stringstream sstr;
     std::stringstream sstrName;
 
@@ -884,6 +878,14 @@ TEveElement *PandoraMonitoring::VisualizeOpHits(const CaloHitList *const pOpHitL
     }
 
     m_p3DEventScene->AddElement(pOpHitVectorElement);
+
+    if (!detectorResponses.empty())
+    {
+        if (!m_pOpticalTimeController)
+            m_pOpticalTimeController = std::make_unique<OpticalTimeController>(m_pEveManager);
+
+        m_pOpticalTimeController->AddBoxSet(hits, std::move(detectorResponses), effectiveScale, colorScale);
+    }
 
     m_pEveManager->Redraw3D();
 
@@ -1179,7 +1181,13 @@ void PandoraMonitoring::ViewEvent()
     this->InitializeEve();
     m_pEveManager->Redraw3D(kTRUE, kTRUE);
 
+    if (m_pOpticalTimeController)
+        m_pOpticalTimeController->Show();
+
     this->Pause();
+
+    // ATTN: Stop playback before hiding the event or removing any Eve elements.
+    m_pOpticalTimeController.reset();
 
     m_pEveManager->GetCurrentEvent()->SetRnrSelfChildren(kFALSE, kFALSE);
 
@@ -1388,6 +1396,7 @@ PandoraMonitoring::PandoraMonitoring(const Pandora &pandora) :
 
 PandoraMonitoring::~PandoraMonitoring()
 {
+    m_pOpticalTimeController.reset();
     delete m_pTreeWrapper;
 
     if (nullptr != m_pEveManager)

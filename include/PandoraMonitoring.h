@@ -17,6 +17,8 @@
 #include "PandoraMonitoringApi.h"
 #include "TTreeWrapper.h"
 
+#include <memory>
+
 class TApplication;
 class TEveElement;
 class TEveManager;
@@ -39,6 +41,8 @@ class Pandora;
 
 namespace pandora_monitoring
 {
+
+class OpticalTimeController;
 
 /**
  *  @brief  PandoraMonitoring singleton class
@@ -465,6 +469,7 @@ private:
     TApplication *m_pApplication;             ///< The root application
     TEveManager *m_pEveManager;               ///< The eve manager
     TTreeWrapper *m_pTreeWrapper;             ///< wrapper around TTree functionality
+    std::unique_ptr<OpticalTimeController> m_pOpticalTimeController; ///< Optical time controller for the current event
 
     TEveViewer *m_p3DView;  ///< Viewer for the 3D view
     TEveViewer *m_p2DUView; ///< Viewer for the U 2D view

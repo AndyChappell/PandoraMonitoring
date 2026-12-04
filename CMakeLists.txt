@@ -15,7 +15,7 @@ endif()
 if (NOT TARGET PandoraPFA::PandoraSDK)
     find_package(PandoraSDK 05.02.00 REQUIRED)
 endif()
-find_package(ROOT 6.18.04 REQUIRED COMPONENTS Eve Geom RGL EG)
+find_package(ROOT 6.18.04 REQUIRED COMPONENTS Eve Geom RGL EG Gui)
 
 # Build products
 
@@ -40,6 +40,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
     ROOT::Geom
     ROOT::RGL
     ROOT::EG
+    ROOT::Gui
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 17)
