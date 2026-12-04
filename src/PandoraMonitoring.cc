@@ -284,6 +284,23 @@ void PandoraMonitoring::SetEveDisplayParameters(const bool showDetectors, const 
 
 //------------------------------------------------------------------------------------------------------------------------------------------
 
+void PandoraMonitoring::SetOpticalTimeWindow(const double readoutStart, const double readoutEnd, const double frontPorch, const double backPorch)
+{
+    const double minTime(readoutStart - frontPorch);
+    const double maxTime(readoutEnd + backPorch);
+
+    if (!std::isfinite(minTime) || !std::isfinite(maxTime) || (readoutStart >= readoutEnd) || (frontPorch < 0.) || (backPorch < 0.))
+        throw StatusCodeException(STATUS_CODE_INVALID_PARAMETER);
+
+    if (m_pOpticalTimeController)
+        throw StatusCodeException(STATUS_CODE_NOT_ALLOWED);
+
+    m_minOpticalTime = minTime;
+    m_maxOpticalTime = maxTime;
+}
+
+//------------------------------------------------------------------------------------------------------------------------------------------
+
 void PandoraMonitoring::SetNextEveDisplayName(const std::string &name)
 {
     m_eventDisplayName = name;
@@ -882,7 +899,7 @@ TEveElement *PandoraMonitoring::VisualizeOpHits(const CaloHitList *const pOpHitL
     if (!detectorResponses.empty())
     {
         if (!m_pOpticalTimeController)
-            m_pOpticalTimeController = std::make_unique<OpticalTimeController>(m_pEveManager);
+            m_pOpticalTimeController = std::make_unique<OpticalTimeController>(m_pEveManager, m_minOpticalTime, m_maxOpticalTime);
 
         m_pOpticalTimeController->AddBoxSet(hits, std::move(detectorResponses), effectiveScale, colorScale);
     }
@@ -1369,6 +1386,8 @@ PandoraMonitoring::PandoraMonitoring(const Pandora &pandora) :
     m_maxYLArTPC(std::numeric_limits<float>::max()),
     m_minZLArTPC(-std::numeric_limits<float>::max()),
     m_maxZLArTPC(std::numeric_limits<float>::max()),
+    m_minOpticalTime(-std::numeric_limits<float>::max()),
+    m_maxOpticalTime(std::numeric_limits<float>::max()),
     m_transparencyThresholdE(-1.f),
     m_energyScaleThresholdE(-1.f),
     m_showDetectors(false),

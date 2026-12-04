@@ -29,7 +29,7 @@ public:
      */
     struct OpticalHitSample
     {
-        float m_time; ///< Hit time in ns
+        float m_time; ///< Hit time in us
         float m_pe;   ///< Integrated photoelectron response
     };
 
@@ -49,8 +49,10 @@ public:
      *  @brief  Constructor
      *
      *  @param  pEveManager address of the Eve manager
+     *  @param  minDisplayTime the minimum display time for optical hits
+     *  @param  maxDisplayTime the maximum display time for optical hits
      */
-    explicit OpticalTimeController(TEveManager *const pEveManager);
+    explicit OpticalTimeController(TEveManager *const pEveManager, const double minDisplayTime, const double maxDisplayTime);
 
     /**
      *  @brief  Destructor; stop playback and release the Eve elements
@@ -109,9 +111,11 @@ private:
     TEveManager *const m_pEveManager;       ///< Eve manager, not owned
     std::vector<BoxSetResponse> m_boxSets;  ///< Optical box sets for the current event
     std::unique_ptr<ControlFrame> m_pFrame; ///< Owned ROOT control panel
-    double m_minTime;                       ///< Earliest finite hit time in ns
-    double m_maxTime;                       ///< Latest finite hit time in ns
-    double m_binWidth;                      ///< Width of a time bin in ns
+    const double m_minDisplayTime;          ///< Minimum permitted optical hit time in us
+    const double m_maxDisplayTime;          ///< Maximum permitted optical hit time in us
+    double m_minTime;                       ///< Earliest finite hit time in us
+    double m_maxTime;                       ///< Latest finite hit time in us
+    double m_binWidth;                      ///< Width of a time bin in us
     int m_nBins;                            ///< Number of time bins
     int m_position;                         ///< Current slider position (zero = all hits)
 };

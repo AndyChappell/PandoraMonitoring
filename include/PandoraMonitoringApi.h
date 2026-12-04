@@ -172,6 +172,18 @@ public:
         const float energyScaleThresholdE = -1.f, const float scalingFactor = 0.1f);
 
     /**
+     *  @brief  Set the optical hit visualisation time window
+     *
+     *  @param  pandora the calling pandora instance
+     *  @param  readoutStart the readout start time in us
+     *  @param  readoutEnd the readout end time in us
+     *  @param  frontPorch the additional pre-readout duration in us
+     *  @param  backPorch the additional post-readout duration in us
+     */
+    static void SetOpticalTimeWindow(const pandora::Pandora &pandora, const double readoutStart = 0.,
+        const double readoutEnd = 1300., const double frontPorch = 200., const double backPorch = 200.);
+
+    /**
      *  @brief  Set the name of the next TEve display
      *
      *  @param  pandora the calling pandora instance

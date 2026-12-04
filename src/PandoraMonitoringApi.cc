@@ -72,6 +72,14 @@ void PandoraMonitoringApi::SetEveDisplayParameters(const pandora::Pandora &pando
 
 //------------------------------------------------------------------------------------------------------------------------------------------
 
+void PandoraMonitoringApi::SetOpticalTimeWindow(const pandora::Pandora &pandora, const double readoutStart,
+    const double readoutEnd, const double frontPorch, const double backPorch)
+{
+    PandoraMonitoring::GetInstance(pandora)->SetOpticalTimeWindow(readoutStart, readoutEnd, frontPorch, backPorch);
+}
+
+//------------------------------------------------------------------------------------------------------------------------------------------
+
 void PandoraMonitoringApi::SetNextEveDisplayName(const pandora::Pandora &pandora, const std::string &name)
 {
     PandoraMonitoring::GetInstance(pandora)->SetNextEveDisplayName(name);

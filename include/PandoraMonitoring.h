@@ -133,6 +133,16 @@ public:
         const float energyScaleThresholdE, const float scalingFactor);
 
     /**
+     *  @brief  Set the optical hit visualisation time window
+     *
+     *  @param  readoutStart the readout start time in us
+     *  @param  readoutEnd the readout end time in us
+     *  @param  frontPorch the additional pre-readout duration in us
+     *  @param  backPorch the additional post-readout duration in us
+     */
+    void SetOpticalTimeWindow(const double readoutStart, const double readoutEnd, const double frontPorch, const double backPorch);
+
+    /**
      *  @brief  Add MC particles to the Eve event-display
      *
      *  @param  pMCParticleList list of tracks to be added to the event display
@@ -496,6 +506,8 @@ private:
     double m_maxYLArTPC;            ///< Maximum y position to which any LAr TPC in the event extends
     double m_minZLArTPC;            ///< Minimum z position to which any LAr TPC in the event extends
     double m_maxZLArTPC;            ///< Maximum z position to which any LAr TPC in the event extends
+    double m_minOpticalTime;        ///< Minimum permitted optical hit time in us
+    double m_maxOpticalTime;        ///< Maximum permitted optical hit time in us
     float m_transparencyThresholdE; ///< Cell energy for which transparency is saturated (0%, fully opaque)
     float m_energyScaleThresholdE;  ///< Cell energy for which color is at top end of continous color palette
     bool m_showDetectors;           ///< Turns the visibility of the detector geometry on or off

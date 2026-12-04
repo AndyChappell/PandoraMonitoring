@@ -28,9 +28,10 @@ namespace pandora_monitoring
 
 namespace
 {
-const double DEFAULT_BIN_WIDTH(100.);
+const double DEFAULT_BIN_WIDTH(50.); // us
 const int MAX_TIME_BINS(100000);
-const Long_t PLAYBACK_INTERVAL(100);
+const Long_t PLAYBACK_INTERVAL(250); // us
+const float PE_THRESHOLD(5.f);       // p.e.
 }
 
 //------------------------------------------------------------------------------------------------------------------------------------------
@@ -140,7 +141,7 @@ OpticalTimeController::ControlFrame::ControlFrame(OpticalTimeController &control
 
     TGHorizontalFrame *const pSettings = new TGHorizontalFrame(this);
     this->AddFrame(pSettings, new TGLayoutHints(kLHintsExpandX, 5, 5, 2, 2));
-    pSettings->AddFrame(new TGLabel(pSettings, "Bin width (ns):"), new TGLayoutHints(kLHintsCenterY, 2, 2, 2, 2));
+    pSettings->AddFrame(new TGLabel(pSettings, "Bin width (us):"), new TGLayoutHints(kLHintsCenterY, 2, 2, 2, 2));
     m_pBinWidth = new TGNumberEntry(pSettings, m_controller.m_binWidth, 10, -1, TGNumberFormat::kNESReal,
         TGNumberFormat::kNEAPositive);
     pSettings->AddFrame(m_pBinWidth, new TGLayoutHints(kLHintsCenterY, 2, 2, 2, 2));
@@ -237,7 +238,7 @@ void OpticalTimeController::ControlFrame::SetPosition(const int position)
     {
         const double tLow(m_controller.m_minTime + (selectedPosition - 1) * m_controller.m_binWidth);
         const double tHigh(m_controller.m_minTime + selectedPosition * m_controller.m_binWidth);
-        sstr << "Bin " << selectedPosition << "/" << m_controller.m_nBins << ": [" << tLow << ", " << tHigh << ") ns; PE=" << pe;
+        sstr << "Bin " << selectedPosition << "/" << m_controller.m_nBins << ": [" << tLow << ", " << tHigh << ") us; PE=" << pe;
     }
 
     m_pTimeLabel->SetText(sstr.str().c_str());
@@ -297,8 +298,10 @@ void OpticalTimeController::ControlFrame::ApplyBinWidth()
 
 //------------------------------------------------------------------------------------------------------------------------------------------
 
-OpticalTimeController::OpticalTimeController(TEveManager *const pEveManager) :
+OpticalTimeController::OpticalTimeController(TEveManager *const pEveManager, const double minDisplayTime, const double maxDisplayTime) :
     m_pEveManager(pEveManager),
+    m_minDisplayTime(minDisplayTime),
+    m_maxDisplayTime(maxDisplayTime),
     m_minTime(std::numeric_limits<double>::max()),
     m_maxTime(std::numeric_limits<double>::lowest()),
     m_binWidth(DEFAULT_BIN_WIDTH),
@@ -336,7 +339,10 @@ void OpticalTimeController::AddBoxSet(
 
         for (const OpticalHitSample &sample : detector.m_samples)
         {
-            if (!std::isfinite(sample.m_time) || !std::isfinite(sample.m_pe) || (sample.m_pe <= 0.f))
+            if (!std::isfinite(sample.m_time) || !std::isfinite(sample.m_pe) || (sample.m_pe <= PE_THRESHOLD))
+                continue;
+
+            if ((sample.m_time < m_minDisplayTime) || (sample.m_time >= m_maxDisplayTime))
                 continue;
 
             m_minTime = std::min(m_minTime, static_cast<double>(sample.m_time));
@@ -385,8 +391,13 @@ bool OpticalTimeController::SetBinWidth(const double binWidth)
                 if (!std::isfinite(sample.m_time) || !std::isfinite(sample.m_pe) || (sample.m_pe <= 0.f))
                     continue;
 
-                const int bin(static_cast<int>(std::floor((static_cast<double>(sample.m_time) - m_minTime) / m_binWidth)));
-                detector.m_pePerBin[bin] += sample.m_pe;
+                if (sample.m_time < m_minDisplayTime || sample.m_time >= m_maxDisplayTime)
+                    continue;
+
+                const double bin(std::floor((static_cast<double>(sample.m_time) - m_minTime) / m_binWidth));
+                if ((bin < 0) || (bin >= m_nBins))
+                    continue;
+                detector.m_pePerBin[static_cast<int>(bin)] += sample.m_pe;
             }
         }
     }
