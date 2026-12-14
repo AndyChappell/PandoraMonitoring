@@ -17,11 +17,15 @@
 #include "PandoraMonitoringApi.h"
 #include "TTreeWrapper.h"
 
+#include <memory>
+
 class TApplication;
 class TEveElement;
+class TEveGeoTopNode;
 class TEveManager;
 class TEveScene;
 class TEveViewer;
+class TGeoManager;
 class TGeoShape;
 class TGeoVolume;
 class TGeoMedium;
@@ -461,10 +465,12 @@ private:
     typedef std::unordered_map<const pandora::Pandora *, PandoraMonitoring *> MonitoringInstanceMap;
     static MonitoringInstanceMap m_monitoringInstanceMap; ///< The monitoring instance map
 
-    const pandora::Pandora *const m_pPandora; ///< The associated pandora instance
-    TApplication *m_pApplication;             ///< The root application
-    TEveManager *m_pEveManager;               ///< The eve manager
-    TTreeWrapper *m_pTreeWrapper;             ///< wrapper around TTree functionality
+    const pandora::Pandora *const m_pPandora;   ///< The associated pandora instance
+    TApplication *m_pApplication;               ///< The root application
+    TEveManager *m_pEveManager;                 ///< The eve manager
+    TTreeWrapper *m_pTreeWrapper;               ///< wrapper around TTree functionality
+    std::shared_ptr<TGeoManager> m_pGeoManager; ///< Display geometry shared by monitoring instances using the same Eve manager
+    TEveGeoTopNode *m_pGeoTopNode;              ///< Eve-owned display geometry node
 
     TEveViewer *m_p3DView;  ///< Viewer for the 3D view
     TEveViewer *m_p2DUView; ///< Viewer for the U 2D view

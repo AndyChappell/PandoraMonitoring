@@ -33,6 +33,7 @@
 // ROOT include files
 #include "TApplication.h"
 #include "TCanvas.h"
+#include "TEnv.h"
 #include "TFile.h"
 #include "TGLViewer.h"
 #include "TH1F.h"
@@ -55,6 +56,7 @@
 #include "TEveScene.h"
 #include "TEveTrack.h"
 #include "TEveTrackPropagator.h"
+#include "TEveUtil.h"
 #include "TEveViewer.h"
 #include "TEveWindow.h"
 
@@ -65,6 +67,7 @@
 #include "TGeoMatrix.h"
 #include "TGeoTube.h"
 #include "TGeoXtru.h"
+#include "TVirtualGeoPainter.h"
 
 #include "PandoraMonitoring.h"
 
@@ -81,6 +84,47 @@
 #include <vector>
 
 using namespace pandora;
+
+namespace
+{
+
+// ROOT changes the current geometry manager during deletion.
+void DeleteDisplayGeometry(TGeoManager *pGeoManager)
+{
+    if (gGeoManager == pGeoManager)
+    {
+        delete pGeoManager;
+        return;
+    }
+
+    const TEveGeoManagerHolder geoManagerHolder(pGeoManager);
+    delete pGeoManager;
+}
+
+// GetGeomPainter caches its result; force the classic painter before the geometry is used.
+void InitializeClassicGeoPainter(TGeoManager *const pGeoManager)
+{
+    const TEvePadHolder padHolder(kFALSE);
+    const std::string previous(gEnv->GetValue("GeomPainter.Name", ""));
+    gEnv->SetValue("GeomPainter.Name", "root");
+
+    TVirtualGeoPainter *pPainter(nullptr);
+    try
+    {
+        pPainter = pGeoManager->GetGeomPainter();
+    }
+    catch (...)
+    {
+        gEnv->SetValue("GeomPainter.Name", previous.c_str());
+        throw;
+    }
+    gEnv->SetValue("GeomPainter.Name", previous.c_str());
+
+    if ((nullptr == pPainter) || !pPainter->InheritsFrom("TGeoPainter"))
+        throw StatusCodeException(STATUS_CODE_FAILURE);
+}
+
+} // namespace
 
 namespace pandora_monitoring
 {
@@ -320,6 +364,8 @@ TEveElement *PandoraMonitoring::VisualizeMCParticles(const MCParticleList *const
     pTEveTrackPropagator->SetMagFieldObj(new TEveMagFieldConst(0., 0., -bFieldZ));
     pTEveTrackPropagator->SetMaxOrbs(5);
 
+    TGeoManager *const pGeoManager(m_pGeoManager ? m_pGeoManager.get() : gGeoManager);
+
     try
     {
         pTEveTrackPropagator->SetMaxR(m_pPandora->GetGeometry()->GetSubDetector(HCAL_BARREL).GetOuterRCoordinate() * m_scalingFactor);
@@ -327,8 +373,8 @@ TEveElement *PandoraMonitoring::VisualizeMCParticles(const MCParticleList *const
     catch (StatusCodeException &)
     {
         double xMin(-1000.), xMax(1000.);
-        if (gGeoManager)
-            gGeoManager->GetTopVolume()->GetShape()->GetAxisRange(1, xMin, xMax);
+        if (pGeoManager && pGeoManager->GetTopVolume())
+            pGeoManager->GetTopVolume()->GetShape()->GetAxisRange(1, xMin, xMax);
         pTEveTrackPropagator->SetMaxR(xMax - xMin);
     }
 
@@ -339,8 +385,8 @@ TEveElement *PandoraMonitoring::VisualizeMCParticles(const MCParticleList *const
     catch (StatusCodeException &)
     {
         double zMin(-1000.), zMax(1000.);
-        if (gGeoManager)
-            gGeoManager->GetTopVolume()->GetShape()->GetAxisRange(3, zMin, zMax);
+        if (pGeoManager && pGeoManager->GetTopVolume())
+            pGeoManager->GetTopVolume()->GetShape()->GetAxisRange(3, zMin, zMax);
         pTEveTrackPropagator->SetMaxZ(zMax - zMin);
     }
 
@@ -1339,6 +1385,8 @@ PandoraMonitoring::PandoraMonitoring(const Pandora &pandora) :
     m_pApplication(nullptr),
     m_pEveManager(nullptr),
     m_pTreeWrapper(nullptr),
+    m_pGeoManager(),
+    m_pGeoTopNode(nullptr),
     m_p3DView(nullptr),
     m_p2DUView(nullptr),
     m_p2DVView(nullptr),
@@ -1390,11 +1438,17 @@ PandoraMonitoring::~PandoraMonitoring()
 {
     delete m_pTreeWrapper;
 
-    if (nullptr != m_pEveManager)
+    // TEveManager::Create returns a shared singleton. Destroy the scenes before the last geometry owner.
+    const bool eveManagerInUse(std::any_of(m_monitoringInstanceMap.begin(), m_monitoringInstanceMap.end(),
+        [this](const auto &entry) { return entry.second->m_pEveManager == m_pEveManager; }));
+
+    if ((nullptr != m_pEveManager) && (gEve == m_pEveManager) && !eveManagerInUse)
     {
         delete m_pEveManager;
         gSystem->ProcessEvents();
     }
+
+    m_pGeoManager.reset();
 
     if (m_monitoringInstanceMap.empty())
         m_pApplication->Terminate(0);
@@ -1583,18 +1637,40 @@ void PandoraMonitoring::InitializeEve(Char_t transparency)
 
         this->InitializeViews();
 
+        // Share only geometry created by PandoraMonitoring.
+        for (const auto &entry : m_monitoringInstanceMap)
+        {
+            const PandoraMonitoring *const pOther(entry.second);
+            if ((this != pOther) && (m_pEveManager == pOther->m_pEveManager) && pOther->m_pGeoManager)
+            {
+                m_pGeoManager = pOther->m_pGeoManager;
+                m_pGeoTopNode = pOther->m_pGeoTopNode;
+                break;
+            }
+        }
+
         if (m_showDetectors &&
             (!m_pPandora->GetGeometry()->GetSubDetectorMap().empty() || !m_pPandora->GetGeometry()->GetLArTPCMap().empty() ||
                 !m_pPandora->GetGeometry()->GetDetectorGapList().empty()))
         {
-            TGeoManager *pGeoManager = (nullptr != gGeoManager) ? gGeoManager : new TGeoManager("DetectorGeometry", "detector geometry");
+            // A TGeoManager constructor deletes the current manager unless it is cleared first.
+            // Keep the display manager current.
+            const TEveGeoManagerHolder previousGeoManagerHolder(nullptr);
+            if (!m_pGeoManager)
+            {
+                m_pGeoManager = std::shared_ptr<TGeoManager>(new TGeoManager("PandoraMonitoringGeometry", "detector geometry"), DeleteDisplayGeometry);
+                InitializeClassicGeoPainter(m_pGeoManager.get());
+            }
+
+            TGeoManager *const pGeoManager(m_pGeoManager.get());
+            const TEveGeoManagerHolder displayGeoManagerHolder(pGeoManager);
 
             TGeoMaterial *pVacuumMaterial = new TGeoMaterial("Vacuum", 0, 0, 0);              // dummy material
             TGeoMaterial *pAluminiumMaterial = new TGeoMaterial("Aluminium", 26.98, 13, 2.7); // dummy material
             TGeoMedium *pVacuum = new TGeoMedium("Vacuum", 1, pVacuumMaterial);
             TGeoMedium *pAluminium = new TGeoMedium("Aluminium", 2, pAluminiumMaterial);
 
-            const bool pandoraTopVolumeExists((nullptr != pGeoManager->GetTopVolume()) && (m_monitoringInstanceMap.size() > 1));
+            const bool pandoraTopVolumeExists(nullptr != pGeoManager->GetTopVolume());
             TGeoVolume *pMainDetectorVolume =
                 pandoraTopVolumeExists ? pGeoManager->GetTopVolume() : pGeoManager->MakeBox("Detector", pVacuum, 1000., 1000., 10000.);
 
@@ -1603,14 +1679,26 @@ void PandoraMonitoring::InitializeEve(Char_t transparency)
             this->InitializeGaps(pMainDetectorVolume, pVacuum, transparency);
 
             if (!pandoraTopVolumeExists)
-            {
                 pGeoManager->SetTopVolume(pMainDetectorVolume);
-                TGeoNode *pTGeoNode = pGeoManager->GetTopNode();
-                TEveGeoTopNode *pTEveGeoTopNode = new TEveGeoTopNode(pGeoManager, pTGeoNode);
-                pTEveGeoTopNode->SetVisLevel(1);
-                pTEveGeoTopNode->GetNode()->GetVolume()->SetVisibility(kFALSE);
-                m_pEveManager->AddGlobalElement(pTEveGeoTopNode);
-                m_p3DGeometryScene->AddElement(pTEveGeoTopNode);
+
+            if (nullptr == m_pGeoTopNode)
+            {
+                m_pGeoTopNode = new TEveGeoTopNode(pGeoManager, pGeoManager->GetTopNode());
+                m_pGeoTopNode->SetVisLevel(1);
+                m_pGeoTopNode->GetNode()->GetVolume()->SetVisibility(kFALSE);
+                m_pEveManager->AddGlobalElement(m_pGeoTopNode);
+            }
+            m_p3DGeometryScene->AddElement(m_pGeoTopNode);
+
+            // Retain the geometry until Eve is destroyed, even if an instance does not show detectors.
+            for (const auto &entry : m_monitoringInstanceMap)
+            {
+                PandoraMonitoring *const pOther(entry.second);
+                if (m_pEveManager == pOther->m_pEveManager)
+                {
+                    pOther->m_pGeoManager = m_pGeoManager;
+                    pOther->m_pGeoTopNode = m_pGeoTopNode;
+                }
             }
         }
 
